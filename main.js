@@ -358,11 +358,14 @@
     star.ty = o.cy - star.ny * o.s;
   }
 
+  var lookX = 0;
+  var lookY = 0;
+
   function project(star) {
     var f = Math.min(viewW, viewH) * 0.78;
     return {
-      x: viewW / 2 + (star.x / star.z) * f,
-      y: viewH / 2 + (star.y / star.z) * f,
+      x: viewW / 2 + lookX + (star.x / star.z) * f,
+      y: viewH / 2 + lookY + (star.y / star.z) * f,
       r: Math.min(3.4, (0.85 / star.z) * star.mag),
     };
   }
@@ -566,13 +569,32 @@
     }
   }
 
+  function recycleStar(star) {
+    star.z = 2.1 + Math.random() * 1.1;
+    var angle = Math.random() * Math.PI * 2;
+    var radius = 1.05 + Math.random() * 0.55;
+    star.x = Math.cos(angle) * radius;
+    star.y = Math.sin(angle) * radius * 0.72;
+  }
+
   function stepField(star, speed, dt) {
     star.z -= speed * star.drift * dt;
-    if (star.z < 0.08) {
-      star.z = 1.8 + Math.random() * 1.2;
-      star.x = (Math.random() * 2 - 1) * 1.5;
-      star.y = (Math.random() * 2 - 1) * 1.15;
-    }
+    if (star.z < 0.08) recycleStar(star);
+  }
+
+  function stepFlight(star, speed, yaw, dt) {
+    var prev = { x: star.x, y: star.y, z: star.z, mag: star.mag };
+    var angle = yaw * dt;
+    var cos = Math.cos(angle);
+    var sin = Math.sin(angle);
+    var slip = Math.sin(star.phase) * 0.22 * dt;
+    var x = star.x * cos - star.y * sin + slip;
+    var y = star.x * sin + star.y * cos + slip * 0.4;
+    star.x = x;
+    star.y = y;
+    star.z -= speed * star.drift * dt;
+    if (star.z < 0.08) recycleStar(star);
+    return prev;
   }
 
   function drawSky(dt, now) {
@@ -581,10 +603,15 @@
     var speed = 0.045;
     if (skyMode === "warp") {
       warpT += dt;
-      var p = Math.min(1, warpT / 2.5);
+      var p = Math.min(1, warpT / 2.6);
       var env = Math.sin(Math.min(1, p) * Math.PI);
       speed = 0.2 + env * 5.2;
-      if (warpT >= 2.55) {
+      var yaw = env * 1.55;
+      lookX = env * Math.sin(warpT * 0.85) * viewW * 0.16;
+      lookY = env * Math.sin(warpT * 0.55) * viewH * 0.07;
+      if (warpT >= 2.65) {
+        lookX = 0;
+        lookY = 0;
         skyMode = "form";
         formT = 0;
         beginSeek();
@@ -600,9 +627,9 @@
     for (i = 0; i < field.length; i += 1) {
       var star = field[i];
       if (skyMode === "warp") {
-        var prevZ = star.z;
-        stepField(star, speed, dt);
-        var a = project({ x: star.x, y: star.y, z: prevZ, mag: star.mag });
+        var prev = stepFlight(star, speed, yaw, dt);
+        if (star.z > prev.z) continue;
+        var a = project(prev);
         var b = project(star);
         actx.globalAlpha = Math.min(0.9, 0.25 + (1 / star.z) * 0.25);
         actx.strokeStyle = star.color;
