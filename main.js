@@ -4,7 +4,6 @@
   var DEFAULTS = {
     name: "亲爱的老婆",
     fromName: "你的老公",
-    togetherSince: "2018-05-20",
     wish: "愿你永远被爱，被温柔以待",
     music: "assets/music.mp3",
     candles: 5,
@@ -17,8 +16,10 @@
   var openBtn = document.getElementById("open-btn");
   var musicBtn = document.getElementById("music-toggle");
   var finale = document.getElementById("finale");
+  var hitsWrap = document.getElementById("candle-hits");
   var opened = false;
   var finished = false;
+  var cakeReady = false;
 
   document.title = cfg.name + "，生日快乐";
   document.getElementById("gate-name").textContent = cfg.name;
@@ -36,32 +37,43 @@
   var nextTime = 0;
   var step = 0;
   var MELODY = [
-    [523.25, 0.32],
-    [659.25, 0.32],
-    [783.99, 0.32],
-    [880.0, 0.48],
-    [783.99, 0.32],
-    [659.25, 0.32],
-    [698.46, 0.64],
-    [0, 0.22],
-    [587.33, 0.32],
-    [698.46, 0.32],
-    [880.0, 0.32],
-    [1046.5, 0.48],
-    [880.0, 0.32],
-    [783.99, 0.32],
-    [659.25, 0.72],
-    [0, 0.42],
+    [523.25, 0.32], [659.25, 0.32], [783.99, 0.32], [880.0, 0.48],
+    [783.99, 0.32], [659.25, 0.32], [698.46, 0.64], [0, 0.22],
+    [587.33, 0.32], [698.46, 0.32], [880.0, 0.32], [1046.5, 0.48],
+    [880.0, 0.32], [783.99, 0.32], [659.25, 0.72], [0, 0.42],
   ];
 
-  var candles = [];
-  var lit = 0;
+  var candleCount = Math.max(1, Math.min(9, parseInt(cfg.candles, 10) || 5));
+  var candleOut = [];
+  var hits = [];
+  var lit = candleCount;
   var listening = false;
   var micStream = null;
   var micCtx = null;
   var micFrame = 0;
   var hotFrames = 0;
   var lastBlow = 0;
+
+  var ambient = document.getElementById("ambient");
+  var actx = ambient.getContext("2d");
+  var field = [];
+  var cake = [];
+  var skyOn = true;
+  var skyMode = "drift";
+  var warpT = 0;
+  var formT = 0;
+  var viewW = 1;
+  var viewH = 1;
+  var lastTs = 0;
+  var STAR_COLORS = ["#ffffff", "#fff6ea", "#d5e4ff", "#f6d58a", "#ffe0ea"];
+  var ROLE_COLORS = {
+    plate: ["#fff6ea", "#f6d58a", "#ffffff"],
+    bot: ["#ffb7cb", "#f094b0", "#fff0f4"],
+    mid: ["#ffd5e4", "#f6d58a", "#fffaf2"],
+    top: ["#ffffff", "#ffe4ee", "#f6d58a"],
+    stick: ["#fff6ea", "#f0d2a4"],
+    flame: ["#fff6c8", "#ffb347", "#ff7a3c"],
+  };
 
   openBtn.addEventListener("click", openSurprise);
   musicBtn.addEventListener("click", toggleMusic);
@@ -72,7 +84,7 @@
       var span = document.createElement("span");
       span.className = "char";
       span.textContent = ch;
-      span.style.animationDelay = 0.45 + i * 0.12 + "s";
+      span.style.animationDelay = 0.15 + i * 0.12 + "s";
       el.appendChild(span);
     });
   }
@@ -86,10 +98,33 @@
     document.body.classList.add("is-opening");
     window.setTimeout(function () {
       document.body.classList.add("is-open");
-      story.removeAttribute("inert");
       musicBtn.hidden = false;
-      emitHearts(window.innerWidth / 2, window.innerHeight / 2, 20);
-    }, 680);
+      if (reduceMotion) revealCopy();
+    }, 420);
+    if (reduceMotion) {
+      skyMode = "form";
+      formT = 2;
+      cake.forEach(function (star) {
+        placeCake(star);
+        star.sx = star.tx;
+        star.sy = star.ty;
+        star.seeking = true;
+      });
+      cakeReady = true;
+      layoutHits();
+      hitsWrap.hidden = false;
+    } else {
+      skyMode = "warp";
+      warpT = 0;
+    }
+  }
+
+  function revealCopy() {
+    document.body.classList.add("show-copy");
+    story.removeAttribute("inert");
+    cakeReady = true;
+    layoutHits();
+    hitsWrap.hidden = false;
   }
 
   function unlockAudio() {
@@ -215,86 +250,180 @@
     musicBtn.setAttribute("aria-label", musicOn ? "暂停音乐" : "播放音乐");
   }
 
-  function parseStart(value) {
-    var match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (!match) return null;
-    var year = Number(match[1]);
-    var month = Number(match[2]);
-    var day = Number(match[3]);
-    var date = new Date(year, month - 1, day);
-    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
-    return date;
+  function resizeAmbient() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    ambient.width = Math.floor(viewW * dpr);
+    ambient.height = Math.floor(viewH * dpr);
+    ambient.style.width = viewW + "px";
+    ambient.style.height = viewH + "px";
+    actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    layoutHits();
   }
 
-  function setupCounter() {
-    var start = parseStart(cfg.togetherSince);
-    var since = document.getElementById("since");
-    var daysEl = document.getElementById("days");
-    var hoursEl = document.getElementById("hours");
-    var minutesEl = document.getElementById("minutes");
-    var secondsEl = document.getElementById("seconds");
-    if (!start) {
-      since.textContent = "在 config.js 里填上你们在一起的日子";
-      setNum(daysEl, "—");
-      setNum(hoursEl, "—");
-      setNum(minutesEl, "—");
-      setNum(secondsEl, "—");
-      return;
+  function makeFieldStar(spread) {
+    return {
+      x: (Math.random() * 2 - 1) * (spread || 1.5),
+      y: (Math.random() * 2 - 1) * 1.15,
+      z: 0.25 + Math.random() * 2.6,
+      mag: 0.35 + Math.random() * 1.5,
+      drift: 0.25 + Math.random() * 1,
+      phase: Math.random() * Math.PI * 2,
+      color: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
+      sparkle: Math.random() < 0.14,
+    };
+  }
+
+  function pushPoint(list, x, y, role, candle) {
+    var colors = ROLE_COLORS[role];
+    list.push({
+      nx: x,
+      ny: y,
+      role: role,
+      candle: candle == null ? -1 : candle,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      mag: role === "flame" ? 1.5 + Math.random() * 0.8 : 0.7 + Math.random() * 0.7,
+      phase: Math.random() * Math.PI * 2,
+      delay: Math.max(0, (y + 1.15) * 0.42 + Math.random() * 0.18),
+      fade: 1,
+      seeking: false,
+      x: (Math.random() * 2 - 1) * 1.8,
+      y: (Math.random() * 2 - 1) * 1.3,
+      z: 0.35 + Math.random() * 2.2,
+      sx: 0,
+      sy: 0,
+      tx: 0,
+      ty: 0,
+    });
+  }
+
+  function fillTier(list, rx, bottom, height, n, role) {
+    var top = bottom + height;
+    var i;
+    for (i = 0; i < n * 0.42; i += 1) {
+      var a = Math.random() * Math.PI * 2;
+      var r = Math.sqrt(Math.random());
+      pushPoint(list, Math.cos(a) * rx * r, top + Math.sin(a) * height * 0.2 * r, role);
     }
-    since.textContent = "从 " + start.getFullYear() + " 年 " + (start.getMonth() + 1) + " 月 " + start.getDate() + " 日开始";
-    function render() {
-      var diff = Math.max(0, Date.now() - start.getTime());
-      setNum(daysEl, String(Math.floor(diff / 86400000)));
-      setNum(hoursEl, pad(Math.floor(diff / 3600000) % 24));
-      setNum(minutesEl, pad(Math.floor(diff / 60000) % 60));
-      setNum(secondsEl, pad(Math.floor(diff / 1000) % 60));
+    for (i = 0; i < n * 0.58; i += 1) {
+      var x = (Math.random() * 2 - 1) * rx;
+      var y = bottom + Math.random() * height;
+      pushPoint(list, x, y, role);
     }
-    render();
-    window.setInterval(render, 1000);
+    var outline = Math.round(n * 0.28);
+    for (i = 0; i < outline; i += 1) {
+      var t = i / outline;
+      var side = t < 0.5 ? -1 : 1;
+      pushPoint(list, Math.cos(t * Math.PI * 2) * rx, top + Math.sin(t * Math.PI * 2) * height * 0.16, role);
+      pushPoint(list, side * rx * (0.94 + Math.random() * 0.06), bottom + Math.random() * height, role);
+    }
   }
 
-  function setNum(el, value) {
-    if (el.textContent === value) return;
-    el.textContent = value;
-    el.classList.remove("tick");
-    void el.offsetWidth;
-    el.classList.add("tick");
+  function buildCakeStars() {
+    var density = Math.min(window.innerWidth, window.innerHeight) < 760 ? 0.62 : 1;
+    var pts = [];
+    fillTier(pts, 1.22, -1.22, 0.16, Math.round(70 * density), "plate");
+    fillTier(pts, 1.0, -0.98, 0.4, Math.round(120 * density), "bot");
+    fillTier(pts, 0.74, -0.5, 0.34, Math.round(96 * density), "mid");
+    fillTier(pts, 0.48, -0.08, 0.28, Math.round(72 * density), "top");
+    var span = candleCount === 1 ? 0 : 0.7 / (candleCount - 1);
+    var c, k;
+    for (c = 0; c < candleCount; c += 1) {
+      var cx = (c - (candleCount - 1) / 2) * span;
+      for (k = 0; k < Math.round(9 * density); k += 1) {
+        pushPoint(pts, cx + (Math.random() - 0.5) * 0.035, 0.24 + k * 0.055, "stick", c);
+      }
+      for (k = 0; k < Math.round(12 * density); k += 1) {
+        pushPoint(
+          pts,
+          cx + (Math.random() - 0.5) * 0.07,
+          0.78 + Math.random() * 0.2,
+          "flame",
+          c
+        );
+      }
+    }
+    cake = pts;
   }
 
-  function pad(n) {
-    return (n < 10 ? "0" : "") + n;
+  function cakeOrigin() {
+    var s = Math.min(viewW * 0.34, viewH * 0.22, 220);
+    return { cx: viewW / 2, cy: viewH * 0.54, s: s };
   }
 
-  function buildCandles() {
-    var count = Math.max(1, Math.min(9, parseInt(cfg.candles, 10) || 5));
-    var wrap = document.getElementById("candles");
-    for (var i = 0; i < count; i += 1) {
+  function placeCake(star) {
+    var o = cakeOrigin();
+    star.tx = o.cx + star.nx * o.s;
+    star.ty = o.cy - star.ny * o.s;
+  }
+
+  function project(star) {
+    var f = Math.min(viewW, viewH) * 0.78;
+    return {
+      x: viewW / 2 + (star.x / star.z) * f,
+      y: viewH / 2 + (star.y / star.z) * f,
+      r: Math.min(3.4, (0.85 / star.z) * star.mag),
+    };
+  }
+
+  function beginSeek() {
+    cake.forEach(function (star) {
+      var p = project(star);
+      var off = !isFinite(p.x) || !isFinite(p.y) || p.x < -80 || p.x > viewW + 80 || p.y < -80 || p.y > viewH + 80;
+      if (off) {
+        var ang = Math.random() * Math.PI * 2;
+        var dist = Math.max(viewW, viewH) * 0.55;
+        star.sx = viewW / 2 + Math.cos(ang) * dist;
+        star.sy = viewH / 2 + Math.sin(ang) * dist;
+      } else {
+        star.sx = p.x;
+        star.sy = p.y;
+      }
+      star.seeking = true;
+      placeCake(star);
+    });
+  }
+
+  function layoutHits() {
+    if (!hits.length) return;
+    var o = cakeOrigin();
+    var span = candleCount === 1 ? 0 : 0.7 / (candleCount - 1);
+    hits.forEach(function (btn, i) {
+      var x = (i - (candleCount - 1) / 2) * span;
+      btn.style.left = o.cx + x * o.s + "px";
+      btn.style.top = o.cy - 0.9 * o.s + "px";
+    });
+  }
+
+  function buildHits() {
+    for (var i = 0; i < candleCount; i += 1) {
+      candleOut.push(false);
       var btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "candle";
+      btn.className = "candle-hit";
       btn.setAttribute("aria-label", "吹灭这根蜡烛");
-      btn.innerHTML = '<span class="flame"></span><span class="wick"></span><span class="stick"></span><span class="smoke"></span>';
+      btn.dataset.index = String(i);
       btn.addEventListener("click", function (event) {
-        extinguish(event.currentTarget);
+        extinguish(Number(event.currentTarget.dataset.index));
       });
-      wrap.appendChild(btn);
-      candles.push(btn);
+      hitsWrap.appendChild(btn);
+      hits.push(btn);
     }
-    lit = candles.length;
   }
 
-  function extinguish(candle) {
-    if (!candle || candle.classList.contains("out") || finished) return;
-    candle.classList.add("out");
-    candle.disabled = true;
+  function extinguish(index) {
+    if (!cakeReady || finished || candleOut[index]) return;
+    candleOut[index] = true;
+    if (hits[index]) hits[index].disabled = true;
     lit -= 1;
     if (lit <= 0) onAllOut();
   }
 
   function extinguishNext() {
-    for (var i = 0; i < candles.length; i += 1) {
-      if (!candles[i].classList.contains("out")) {
-        extinguish(candles[i]);
+    for (var i = 0; i < candleOut.length; i += 1) {
+      if (!candleOut[i]) {
+        extinguish(i);
         return;
       }
     }
@@ -418,205 +547,131 @@
     }, 90);
   }
 
-  var ambient = document.getElementById("ambient");
-  var actx = ambient.getContext("2d");
-  var stars = [];
-  var petals = [];
-  var balloons = [];
-  var hearts = [];
-  var ambientOn = true;
-  var viewW = 0;
-  var viewH = 0;
-  var COLORS = ["#ffb3c7", "#f6d58a", "#fff6ea", "#ff8fab", "#e7c1ff"];
-
-  function resizeAmbient() {
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    viewW = window.innerWidth;
-    viewH = window.innerHeight;
-    ambient.width = Math.floor(viewW * dpr);
-    ambient.height = Math.floor(viewH * dpr);
-    ambient.style.width = viewW + "px";
-    ambient.style.height = viewH + "px";
-    actx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  function startAmbient() {
-    resizeAmbient();
-    var starCount = 48;
-    var petalCount = reduceMotion ? 0 : 26;
-    var balloonCount = reduceMotion ? 0 : (window.innerWidth < 760 ? 4 : 6);
-    for (var s = 0; s < starCount; s += 1) {
-      stars.push({
-        x: Math.random() * viewW,
-        y: Math.random() * viewH,
-        r: Math.random() * 1.4 + 0.4,
-        phase: Math.random() * Math.PI * 2,
-      });
-    }
-    for (var p = 0; p < petalCount; p += 1) petals.push(makePetal(true));
-    for (var b = 0; b < balloonCount; b += 1) balloons.push(makeBalloon(true));
-    window.addEventListener("resize", resizeAmbient);
-    drawAmbient();
-  }
-
-  function makePetal(anywhere) {
-    var roll = Math.random();
-    return {
-      x: Math.random() * viewW,
-      y: anywhere ? Math.random() * viewH : -20,
-      r: 5 + Math.random() * 7,
-      w: 10 + Math.random() * 12,
-      h: 3 + Math.random() * 3,
-      vy: 0.35 + Math.random() * 0.9,
-      vx: -0.35 + Math.random() * 0.7,
-      rot: Math.random() * Math.PI,
-      vr: -0.02 + Math.random() * 0.04,
-      phase: Math.random() * Math.PI * 2,
-      kind: roll < 0.34 ? "heart" : roll < 0.67 ? "ribbon" : "petal",
-      color: COLORS[Math.floor(Math.random() * COLORS.length)],
-    };
-  }
-
-  function makeBalloon(anywhere) {
-    var narrow = viewW < 760;
-    var gutter = narrow ? Math.max(24, viewW * 0.07) : Math.min(150, viewW * 0.14);
-    var baseX = Math.random() < 0.5 ? 12 + Math.random() * gutter : viewW - 12 - Math.random() * gutter;
-    return {
-      baseX: baseX,
-      x: baseX,
-      y: anywhere ? 96 + Math.random() * Math.max(120, viewH - 180) : viewH + 30 + Math.random() * 180,
-      r: (narrow ? 11 : 16) + Math.random() * (narrow ? 6 : 14),
-      vy: 0.28 + Math.random() * 0.35,
-      phase: Math.random() * Math.PI * 2,
-      color: COLORS[Math.floor(Math.random() * 3)],
-    };
-  }
-
-  function emitHearts(x, y, n) {
-    if (reduceMotion) return;
-    for (var i = 0; i < n; i += 1) {
-      var angle = Math.random() * Math.PI * 2;
-      var speed = 1.2 + Math.random() * 2.6;
-      hearts.push({
-        x: x,
-        y: y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 1.4,
-        life: 1,
-        r: 6 + Math.random() * 8,
-        rot: Math.random() * Math.PI,
-        vr: -0.05 + Math.random() * 0.1,
-        color: COLORS[Math.floor(Math.random() * COLORS.length)],
-      });
-    }
-  }
-
-  function drawAmbient() {
-    if (!ambientOn) return;
-    actx.clearRect(0, 0, viewW, viewH);
-    var t = Date.now() / 1000;
-    for (var s = 0; s < stars.length; s += 1) {
-      var star = stars[s];
-      actx.globalAlpha = reduceMotion ? 0.7 : 0.35 + Math.sin(t * 1.4 + star.phase) * 0.35;
-      actx.fillStyle = "#fff6ea";
+  function drawSpark(x, y, r, color, alpha) {
+    actx.globalAlpha = alpha;
+    actx.fillStyle = color;
+    actx.beginPath();
+    actx.arc(x, y, r, 0, Math.PI * 2);
+    actx.fill();
+    if (r > 1.35) {
+      actx.globalAlpha = alpha * 0.85;
+      actx.strokeStyle = color;
+      actx.lineWidth = Math.max(0.6, r * 0.28);
       actx.beginPath();
-      actx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
-      actx.fill();
+      actx.moveTo(x - r * 2.4, y);
+      actx.lineTo(x + r * 2.4, y);
+      actx.moveTo(x, y - r * 2.4);
+      actx.lineTo(x, y + r * 2.4);
+      actx.stroke();
     }
-    actx.globalAlpha = 0.85;
-    for (var p = 0; p < petals.length; p += 1) {
-      var petal = petals[p];
-      petal.y += petal.vy;
-      petal.x += petal.vx + Math.sin(t + petal.phase) * 0.35;
-      petal.rot += petal.vr;
-      if (petal.y > viewH + 20) {
-        petals[p] = makePetal(false);
-        continue;
+  }
+
+  function stepField(star, speed, dt) {
+    star.z -= speed * star.drift * dt;
+    if (star.z < 0.08) {
+      star.z = 1.8 + Math.random() * 1.2;
+      star.x = (Math.random() * 2 - 1) * 1.5;
+      star.y = (Math.random() * 2 - 1) * 1.15;
+    }
+  }
+
+  function drawSky(dt, now) {
+    if (!skyOn) return;
+    actx.clearRect(0, 0, viewW, viewH);
+    var speed = 0.045;
+    if (skyMode === "warp") {
+      warpT += dt;
+      var p = Math.min(1, warpT / 2.5);
+      var env = Math.sin(Math.min(1, p) * Math.PI);
+      speed = 0.2 + env * 5.2;
+      if (warpT >= 2.55) {
+        skyMode = "form";
+        formT = 0;
+        beginSeek();
       }
-      actx.fillStyle = petal.color;
-      if (petal.kind === "heart") drawHeart(actx, petal.x, petal.y, petal.r, petal.rot);
-      else if (petal.kind === "ribbon") {
-        actx.save();
-        actx.translate(petal.x, petal.y);
-        actx.rotate(petal.rot);
-        actx.fillRect(-petal.w / 2, -petal.h / 2, petal.w, petal.h);
-        actx.restore();
-      } else {
-        actx.save();
-        actx.translate(petal.x, petal.y);
-        actx.rotate(petal.rot);
+    } else if (skyMode === "form" || skyMode === "hold") {
+      formT += dt;
+      speed = 0.05;
+      if (!cakeReady && formT > 1.15) revealCopy();
+    }
+
+    var t = now / 1000;
+    var i;
+    for (i = 0; i < field.length; i += 1) {
+      var star = field[i];
+      if (skyMode === "warp") {
+        var prevZ = star.z;
+        stepField(star, speed, dt);
+        var a = project({ x: star.x, y: star.y, z: prevZ, mag: star.mag });
+        var b = project(star);
+        actx.globalAlpha = Math.min(0.9, 0.25 + (1 / star.z) * 0.25);
+        actx.strokeStyle = star.color;
+        actx.lineWidth = b.r;
         actx.beginPath();
-        actx.ellipse(0, 0, petal.r * 0.45, petal.r, 0, 0, Math.PI * 2);
-        actx.fill();
-        actx.restore();
+        actx.moveTo(a.x, a.y);
+        actx.lineTo(b.x, b.y);
+        actx.stroke();
+      } else {
+        stepField(star, speed, dt);
+        var pt = project(star);
+        if (pt.x < -20 || pt.x > viewW + 20 || pt.y < -20 || pt.y > viewH + 20) continue;
+        var tw = 0.45 + Math.sin(t * 1.6 + star.phase) * 0.35;
+        if (star.sparkle) drawSpark(pt.x, pt.y, pt.r, star.color, tw);
+        else {
+          actx.globalAlpha = tw;
+          actx.fillStyle = star.color;
+          actx.beginPath();
+          actx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+          actx.fill();
+        }
       }
     }
-    for (var b = 0; b < balloons.length; b += 1) {
-      var balloon = balloons[b];
-      balloon.y -= balloon.vy;
-      balloon.phase += 0.01;
-      balloon.x = balloon.baseX + Math.sin(balloon.phase) * 10;
-      if (balloon.y < -80) balloons[b] = makeBalloon(false);
-      else drawBalloon(balloon);
-    }
-    for (var h = hearts.length - 1; h >= 0; h -= 1) {
-      var heart = hearts[h];
-      heart.x += heart.vx;
-      heart.y += heart.vy;
-      heart.vy -= 0.015;
-      heart.rot += heart.vr;
-      heart.life -= 0.012;
-      if (heart.life <= 0) {
-        hearts.splice(h, 1);
-        continue;
+
+    for (i = 0; i < cake.length; i += 1) {
+      var bit = cake[i];
+      if (!bit.seeking) continue;
+      placeCake(bit);
+      var u = reduceMotion ? 1 : Math.max(0, Math.min(1, (formT - bit.delay) / 1.55));
+      u = 1 - Math.pow(1 - u, 3);
+      if (u > 0) {
+        var follow = 0.05 + u * 0.2;
+        bit.sx += (bit.tx - bit.sx) * follow;
+        bit.sy += (bit.ty - bit.sy) * follow;
       }
-      actx.globalAlpha = Math.max(0, heart.life);
-      actx.fillStyle = heart.color;
-      drawHeart(actx, heart.x, heart.y, heart.r, heart.rot);
+      var alpha = bit.fade * (u <= 0 ? 0.55 : 0.4 + u * 0.6);
+      var gone = bit.candle >= 0 && bit.role === "flame" && candleOut[bit.candle];
+      if (gone) {
+        bit.sy -= 28 * dt;
+        bit.fade -= dt * 0.85;
+        alpha = Math.max(0, bit.fade) * 0.7;
+      }
+      if (alpha <= 0.02) continue;
+      var wob = bit.role === "flame" && !gone ? 1.8 : 0.45;
+      var ox = Math.sin(t * (bit.role === "flame" ? 7 : 1.3) + bit.phase) * wob;
+      var oy = Math.cos(t * 1.1 + bit.phase) * wob * 0.45;
+      var radius = (bit.role === "flame" ? 2.4 : 1.55) * (0.8 + bit.mag * 0.45) * (0.7 + u * 0.5);
+      if (gone) radius *= 0.7;
+      var flick = bit.role === "flame" && !gone ? 0.55 + Math.sin(t * 11 + bit.phase) * 0.45 : 0.85 + Math.sin(t * 1.8 + bit.phase) * 0.15;
+      drawSpark(bit.sx + ox, bit.sy + oy, radius, bit.color, alpha * flick);
     }
     actx.globalAlpha = 1;
-    requestAnimationFrame(drawAmbient);
+    requestAnimationFrame(frame);
   }
 
-  function drawHeart(ctx, x, y, size, rot) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rot);
-    ctx.scale(size / 12, size / 12);
-    ctx.beginPath();
-    ctx.moveTo(0, 4);
-    ctx.bezierCurveTo(-8, -4, -14, 4, 0, 12);
-    ctx.bezierCurveTo(14, 4, 8, -4, 0, 4);
-    ctx.fill();
-    ctx.restore();
+  function frame(ts) {
+    var dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
+    lastTs = ts;
+    drawSky(dt, ts);
   }
 
-  function drawBalloon(balloon) {
-    actx.save();
-    actx.translate(balloon.x, balloon.y);
-    actx.rotate(Math.sin(balloon.phase) * 0.08);
-    actx.fillStyle = balloon.color;
-    actx.globalAlpha = 0.9;
-    actx.beginPath();
-    actx.ellipse(0, 0, balloon.r * 0.72, balloon.r, 0, 0, Math.PI * 2);
-    actx.fill();
-    actx.beginPath();
-    actx.moveTo(-4, balloon.r - 1);
-    actx.lineTo(0, balloon.r + 8);
-    actx.lineTo(4, balloon.r - 1);
-    actx.fill();
-    actx.strokeStyle = "rgba(255,246,234,0.45)";
-    actx.lineWidth = 1;
-    actx.beginPath();
-    actx.moveTo(0, balloon.r + 8);
-    actx.quadraticCurveTo(12, balloon.r + 28, -2, balloon.r + 52);
-    actx.stroke();
-    actx.fillStyle = "rgba(255,255,255,0.38)";
-    actx.beginPath();
-    actx.ellipse(-balloon.r * 0.22, -balloon.r * 0.28, balloon.r * 0.16, balloon.r * 0.26, -0.5, 0, Math.PI * 2);
-    actx.fill();
-    actx.restore();
-    actx.globalAlpha = 1;
+  function startSky() {
+    resizeAmbient();
+    var count = Math.min(viewW, viewH) < 760 ? 220 : 380;
+    if (reduceMotion) count = 80;
+    for (var i = 0; i < count; i += 1) field.push(makeFieldStar());
+    buildCakeStars();
+    window.addEventListener("resize", resizeAmbient);
+    requestAnimationFrame(frame);
   }
 
   var fireworks = document.getElementById("fireworks");
@@ -628,6 +683,7 @@
   var fwH = 0;
   var launches = 0;
   var launchTimer = 0;
+  var FW = ["#fff6ea", "#f6d58a", "#ffb3c7", "#d5e4ff", "#ffb347"];
 
   function resizeFireworks() {
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -653,23 +709,21 @@
       y: fwH * 0.92,
       vy: -(6.5 + Math.random() * 2.4),
       target: fwH * (0.12 + Math.random() * 0.38),
-      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      color: FW[Math.floor(Math.random() * FW.length)],
     });
     launches += 1;
-    var wait = launches < 10 ? 700 : 1500;
-    launchTimer = window.setTimeout(launchRocket, wait);
+    launchTimer = window.setTimeout(launchRocket, launches < 10 ? 700 : 1500);
   }
 
   function burst(x, y, color) {
     var n = 46;
     for (var i = 0; i < n; i += 1) {
       var angle = (Math.PI * 2 * i) / n + Math.random() * 0.2;
-      var speed = 1.4 + Math.random() * 3.2;
+      var spd = 1.4 + Math.random() * 3.2;
       sparks.push({
-        x: x,
-        y: y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
+        x: x, y: y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
         life: 1,
         decay: 0.008 + Math.random() * 0.012,
         color: color,
@@ -680,18 +734,19 @@
   function drawFireworks() {
     if (!fwOn) return;
     fctx.clearRect(0, 0, fwW, fwH);
-    for (var r = rockets.length - 1; r >= 0; r -= 1) {
+    var r, s;
+    for (r = rockets.length - 1; r >= 0; r -= 1) {
       var rocket = rockets[r];
       rocket.y += rocket.vy;
-      fctx.fillStyle = rocket.color;
       fctx.globalAlpha = 0.9;
+      fctx.fillStyle = rocket.color;
       fctx.fillRect(rocket.x, rocket.y, 2, 10);
       if (rocket.y <= rocket.target) {
         burst(rocket.x, rocket.y, rocket.color);
         rockets.splice(r, 1);
       }
     }
-    for (var s = sparks.length - 1; s >= 0; s -= 1) {
+    for (s = sparks.length - 1; s >= 0; s -= 1) {
       var spark = sparks[s];
       spark.x += spark.vx;
       spark.y += spark.vy;
@@ -702,14 +757,10 @@
         sparks.splice(s, 1);
         continue;
       }
-      fctx.globalAlpha = Math.max(0, spark.life) * 0.35;
+      fctx.globalAlpha = Math.max(0, spark.life);
       fctx.fillStyle = spark.color;
       fctx.beginPath();
-      fctx.arc(spark.x, spark.y, 6, 0, Math.PI * 2);
-      fctx.fill();
-      fctx.globalAlpha = Math.max(0, spark.life);
-      fctx.beginPath();
-      fctx.arc(spark.x, spark.y, 2.6, 0, Math.PI * 2);
+      fctx.arc(spark.x, spark.y, 2.4, 0, Math.PI * 2);
       fctx.fill();
     }
     fctx.globalAlpha = 1;
@@ -719,15 +770,14 @@
 
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
-      ambientOn = false;
+      skyOn = false;
       fwOn = false;
       window.clearTimeout(launchTimer);
-    } else {
-      if (!ambientOn) {
-        ambientOn = true;
-        drawAmbient();
-      }
-      if (finished && !reduceMotion && !fwOn) {
+    } else if (!skyOn) {
+      skyOn = true;
+      lastTs = 0;
+      requestAnimationFrame(frame);
+      if (finished && !reduceMotion) {
         fwOn = true;
         drawFireworks();
         launchRocket();
@@ -739,8 +789,7 @@
     if (fwOn || finished) resizeFireworks();
   });
 
-  buildCandles();
+  buildHits();
   setupMicButton();
-  setupCounter();
-  startAmbient();
+  startSky();
 })();
