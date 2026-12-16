@@ -58,6 +58,21 @@
   var actx = ambient.getContext("2d");
   var field = [];
   var cake = [];
+  var cakePhoto = new Image();
+  var dimCake = document.createElement("canvas");
+  cakePhoto.onload = function () {
+    dimCake.width = cakePhoto.width;
+    dimCake.height = cakePhoto.height;
+    var ctx = dimCake.getContext("2d");
+    ctx.drawImage(cakePhoto, 0, 0);
+    ctx.globalCompositeOperation = "source-in";
+    ctx.fillStyle = "#100b19";
+    ctx.fillRect(0, 0, dimCake.width, dimCake.height);
+  };
+  dimCake.height = 0;
+  cakePhoto.src = "assets/cake.webp";
+  var light = 1;
+  var smoke = [];
   var skyOn = true;
   var skyMode = "drift";
   var warpT = 0;
@@ -271,7 +286,7 @@
       drift: 0.25 + Math.random() * 1,
       phase: Math.random() * Math.PI * 2,
       color: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
-      sparkle: Math.random() < 0.14,
+      sparkle: Math.random() < 0.018,
     };
   }
 
@@ -348,8 +363,8 @@
   }
 
   function cakeOrigin() {
-    var s = Math.min(viewW * 0.34, viewH * 0.22, 220);
-    return { cx: viewW / 2, cy: viewH * 0.54, s: s };
+    var s = Math.min(viewW * 0.34, viewH * 0.21, 220);
+    return { cx: viewW / 2, cy: viewH * 0.51, s: s };
   }
 
   function placeCake(star) {
@@ -388,15 +403,96 @@
     });
   }
 
+  function candlePosition(i) {
+    return {
+      x: (i - (candleCount - 1) / 2) * (0.7 / Math.max(1, candleCount - 1)),
+      y: -0.19 + (i % 2 ? -0.055 : 0.045)
+    };
+  }
+
   function layoutHits() {
-    if (!hits.length) return;
     var o = cakeOrigin();
-    var span = candleCount === 1 ? 0 : 0.7 / (candleCount - 1);
     hits.forEach(function (btn, i) {
-      var x = (i - (candleCount - 1) / 2) * span;
-      btn.style.left = o.cx + x * o.s + "px";
-      btn.style.top = o.cy - 0.9 * o.s + "px";
+      var pos = candlePosition(i);
+      btn.style.left = o.cx + pos.x * o.s + "px";
+      btn.style.top = o.cy + (pos.y - 0.68) * o.s + "px";
+      btn.style.width = Math.min(52, o.s * 0.7 / Math.max(1, candleCount - 1)) + "px";
     });
+  }
+
+  function drawCandle(i, t) {
+    var c = actx;
+    var pos = candlePosition(i);
+    c.save();
+    c.translate(pos.x, pos.y);
+    var shadow = c.createRadialGradient(0, 0, 0, 0, 0, 0.09);
+    shadow.addColorStop(0, "#491a08b0");
+    shadow.addColorStop(1, "#491a0800");
+    c.save();
+    c.scale(1, 0.34);
+    c.fillStyle = shadow;
+    c.fillRect(-0.09, -0.09, 0.18, 0.18);
+    c.restore();
+
+    var wax = c.createLinearGradient(-0.021, 0, 0.021, 0);
+    wax.addColorStop(0, "#995c32");
+    wax.addColorStop(0.32, "#fff1c9");
+    wax.addColorStop(0.72, "#d9a76e");
+    wax.addColorStop(1, "#7d401f");
+    c.fillStyle = wax;
+    c.fillRect(-0.021, -0.55, 0.042, 0.55);
+    c.fillStyle = "#351e14";
+    c.fillRect(-0.004, -0.599, 0.008, 0.05);
+    c.translate(0, -0.59);
+    if (candleOut[i]) {
+      var age = (performance.now() - smoke[i]) / 1000;
+      if (!reduceMotion && age < 1) {
+        c.globalAlpha *= 0.32 * (1 - age);
+        c.strokeStyle = "#e8e2da";
+        c.lineWidth = 0.009 + age * 0.018;
+        c.beginPath();
+        c.moveTo(0, -age * 0.2);
+        c.bezierCurveTo(-0.09, -age * 0.36, 0.14, -age * 0.46, -0.04, -age * 0.72);
+        c.stroke();
+      }
+    } else {
+      var phase = t * 9 + i * 4;
+      var sway = reduceMotion ? 0 : Math.sin(phase) * 0.012 + Math.sin(phase * 2.3) * 0.006;
+      var glow = c.createRadialGradient(0, -0.065, 0, 0, -0.065, 0.38);
+      glow.addColorStop(0, "#fff5c8");
+      glow.addColorStop(0.14, "#ffa72799");
+      glow.addColorStop(0.42, "#ff72102b");
+      glow.addColorStop(1, "#ff620000");
+      c.fillStyle = glow;
+      c.fillRect(-0.4, -0.46, 0.8, 0.8);
+      var flame = c.createLinearGradient(0, 0.02, 0, -0.18);
+      flame.addColorStop(0, "#7391ff");
+      flame.addColorStop(0.18, "#fffdea");
+      flame.addColorStop(0.63, "#fff5b0");
+      flame.addColorStop(1, "#ff901c");
+      c.fillStyle = flame;
+      c.beginPath();
+      c.moveTo(0, 0.012);
+      c.bezierCurveTo(-0.067, 0, -0.023, -0.115, sway, -0.17 + sway);
+      c.bezierCurveTo(0.035 + sway, -0.09, 0.055, 0, 0, 0.012);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawCake(t, opacity, dt) {
+    var o = cakeOrigin();
+    actx.save();
+    actx.translate(o.cx, o.cy);
+    actx.scale(o.s, o.s);
+    actx.globalAlpha = opacity;
+    actx.drawImage(cakePhoto, -1.26, -0.55, 2.52, 1.68);
+    light += (lit / candleCount - light) * Math.min(1, dt * 7);
+    actx.globalAlpha = opacity * (1 - light) * 0.72;
+    actx.drawImage(dimCake, -1.26, -0.55, 2.52, 1.68);
+    actx.globalAlpha = opacity;
+    for (var i = 0; i < candleCount; i++) drawCandle(i, t);
+    actx.restore();
   }
 
   function buildHits() {
@@ -418,6 +514,7 @@
   function extinguish(index) {
     if (!cakeReady || finished || candleOut[index]) return;
     candleOut[index] = true;
+    smoke[index] = performance.now();
     if (hits[index]) hits[index].disabled = true;
     lit -= 1;
     if (lit <= 0) onAllOut();
@@ -654,7 +751,9 @@
       }
     }
 
-    for (i = 0; i < cake.length; i += 1) {
+    var reveal = dimCake.height && cakePhoto.naturalWidth ? Math.min(1, Math.max(0, (formT - 0.55) / 0.65)) : 0;
+    if (reveal && (!reduceMotion || document.body.classList.contains("is-open"))) drawCake(t, reveal, dt);
+    for (i = 0; reveal < 1 && i < cake.length; i += 1) {
       var bit = cake[i];
       if (!bit.seeking) continue;
       placeCake(bit);
@@ -679,7 +778,7 @@
       var radius = (bit.role === "flame" ? 2.4 : 1.55) * (0.8 + bit.mag * 0.45) * (0.7 + u * 0.5);
       if (gone) radius *= 0.7;
       var flick = bit.role === "flame" && !gone ? 0.55 + Math.sin(t * 11 + bit.phase) * 0.45 : 0.85 + Math.sin(t * 1.8 + bit.phase) * 0.15;
-      drawSpark(bit.sx + ox, bit.sy + oy, radius, bit.color, alpha * flick);
+      drawSpark(bit.sx + ox, bit.sy + oy, radius, bit.color, alpha * flick * (1 - reveal));
     }
     actx.globalAlpha = 1;
     requestAnimationFrame(frame);

@@ -19,7 +19,7 @@ body {
   color: var(--cream);
   font-family: "Iowan Old Style", Palatino, "Palatino Linotype", "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;
   background:
-    radial-gradient(ellipse at 50% 42%, rgba(42, 36, 88, 0.45), transparent 58%),
+    radial-gradient(ellipse at 50% 42%, rgba(34, 45, 62, 0.55), transparent 58%),
     #07060f;
   overflow: hidden;
 }
@@ -170,8 +170,8 @@ body.is-opening .gift {
   min-height: 48px;
   padding: 0.85em 1.7em;
   color: var(--ink);
-  background: linear-gradient(180deg, #ffe7a8, var(--gold-deep));
-  box-shadow: 0 12px 30px rgba(246, 213, 138, 0.22);
+  background: linear-gradient(115deg, #d6b381, #f6e2bf, #d1ab75);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
   transition: transform 0.2s ease;
 }
 
@@ -294,7 +294,7 @@ body.show-copy .char {
 
 .blow-btn.listening {
   color: var(--ink);
-  background: linear-gradient(180deg, #ffe7a8, var(--gold-deep));
+  background: linear-gradient(115deg, #d6b381, #f6e2bf, #d1ab75);
   border-color: transparent;
   animation: pulse 1.3s ease-out infinite;
 }
@@ -337,7 +337,7 @@ body.show-copy .char {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  transform: translate(-50%, -80%);
+  transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -413,6 +413,7 @@ body.finale-on .candle-hits { visibility: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .gate, .story { transition: none; }
   .gift,
   .core,
   .disc,
